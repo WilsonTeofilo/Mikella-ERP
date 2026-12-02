@@ -217,7 +217,9 @@ function abrirModal(titulo, desc, onConfirm, textoConfirmar = "EXECUTAR") {
   modalBtnConfirmar.textContent = textoConfirmar;
   acaoModalAtual = onConfirm;
   modalAcao.style.display = "flex";
-  modalBtnConfirmar.focus();
+  // Foco em CANCELAR por padrão: evita que leitor de código de barras (Enter
+  // no fim de cada leitura) confirme acidentalmente uma ação destrutiva.
+  modalBtnCancelar.focus();
 }
 
 function fecharModal() {
@@ -241,7 +243,20 @@ window.addEventListener("keydown", (e) => {
       fecharModal();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      modalBtnConfirmar.click();
+      // Aciona o botão com foco atual, não forçosamente "Confirmar".
+      // Isso impede que um Enter de leitor de código de barras confirme
+      // uma ação destrutiva quando o foco está em "Cancelar".
+      const focused = document.activeElement;
+      if (
+        focused === modalBtnConfirmar ||
+        focused === modalBtnCancelar
+      ) {
+        focused.click();
+      }
+      // Se o foco saiu do modal por algum motivo, fecha sem executar.
+      else {
+        fecharModal();
+      }
     }
     return;
   }

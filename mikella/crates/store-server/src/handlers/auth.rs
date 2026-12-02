@@ -86,7 +86,13 @@ pub async fn onboarding_create(
 
     let account_id = Uuid::new_v4().to_string();
     let store_id = Uuid::new_v4().to_string();
-    let senha_hash = hash_senha(&form.senha);
+    let senha_hash = match hash_senha(&form.senha) {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::error!(erro = %e, "falha ao gerar hash de senha no onboarding");
+            return erro(StatusCode::INTERNAL_SERVER_ERROR, "erro interno");
+        }
+    };
     let usuario_id = UsuarioId::new();
 
     // Valida o usuário com as mesmas regras do domínio antes de tocar no banco.
@@ -215,22 +221,28 @@ pub async fn logout(
 /// A resposta nunca contém token. O token só é emitido após o código 2FA.
 pub async fn login(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<LoginForm>,
 ) -> impl IntoResponse {
-    iniciar_desafio(&state, &form.username, &form.senha).await
+    iniciar_desafio(&state, &form.username, &form.senha, &headers).await
 }
 
 /// `POST /v1/2fa/solicitar` — reenvia o código depois de validar a senha.
 pub async fn solicitar_2fa(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<DoisFARequestForm>,
 ) -> impl IntoResponse {
-    iniciar_desafio(&state, &form.username, &form.senha).await
+    iniciar_desafio(&state, &form.username, &form.senha, &headers).await
 }
 
 /// `POST /v1/2fa/verificar` — valida o código e emite o token de sessão.
+///
+/// O cabeçalho `X-Dispositivo-Id` (enviado pelo cliente HTTP único) fica
+/// gravado na sessão: o token só é aceito de volta nesse mesmo terminal.
 pub async fn verificar_2fa(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<DoisFAVerifyForm>,
 ) -> impl IntoResponse {
     let chave = AppState::chave_usuario(&form.username);
@@ -301,7 +313,8 @@ pub async fn verificar_2fa(
         }
     };
 
-    let token = emitir_token(&state, &usuario).await;
+    let dispositivo = dispositivo_do_cabecalho(&headers);
+    let token = emitir_token(&state, &usuario, dispositivo).await;
     {
         let mut limiter = state.rate_limit.lock().await;
         limiter.limpar(&format!("2fa:{chave}"));
@@ -349,6 +362,7 @@ async fn iniciar_desafio(
     state: &AppState,
     username: &str,
     senha: &str,
+    headers: &axum::http::HeaderMap,
 ) -> (StatusCode, Json<serde_json::Value>) {
     let chave = AppState::chave_usuario(username);
     if chave.is_empty() || senha.is_empty() {
@@ -408,7 +422,7 @@ async fn iniciar_desafio(
         .unwrap_or(false);
 
     if desativar_2fa {
-        let token = emitir_token(state, &usuario).await;
+        let token = emitir_token(state, &usuario, dispositivo_do_cabecalho(headers)).await;
         return (
             StatusCode::OK,
             Json(serde_json::json!({
@@ -498,7 +512,10 @@ async fn enviar_codigo_2fa(
 }
 
 /// Emite token e aplica a regra de sessão única por usuário (SEG-012).
-async fn emitir_token(state: &AppState, usuario: &Usuario) -> String {
+///
+/// `dispositivo` vem do cabeçalho `X-Dispositivo-Id`; quando ausente, a sessão
+/// continua válida, mas sem vínculo de terminal (cliente legado).
+async fn emitir_token(state: &AppState, usuario: &Usuario, dispositivo: Option<String>) -> String {
     let token = format!("{}{}", TOKEN_PREFIXO, Uuid::new_v4());
     let agora = Instant::now();
     let mut sessoes = state.sessoes.lock().await;
@@ -507,11 +524,17 @@ async fn emitir_token(state: &AppState, usuario: &Usuario) -> String {
         token.clone(),
         SessaoAtiva {
             username: usuario.username.clone(),
+            dispositivo_id: dispositivo,
             criada_em: agora,
             ultimo_uso: agora,
         },
     );
     token
+}
+
+/// Lê e normaliza o UUID do terminal autenticado.
+fn dispositivo_do_cabecalho(headers: &axum::http::HeaderMap) -> Option<String> {
+    crate::middleware::extract_dispositivo(headers)
 }
 
 fn erro(status: StatusCode, mensagem: &str) -> (StatusCode, Json<serde_json::Value>) {
@@ -605,6 +628,7 @@ mod tests {
                 token.to_string(),
                 SessaoAtiva {
                     username: "teste".to_string(),
+                    dispositivo_id: None,
                     criada_em: Instant::now(),
                     ultimo_uso: Instant::now(),
                 },

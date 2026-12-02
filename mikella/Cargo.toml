@@ -80,7 +80,9 @@ tracing         = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Tauri (desktop shell)
-tauri       = { version = "2", features = ["protocol-asset"] }
+# Sem `protocol-asset`: a UI não usa `convertFileSrc` e o asset protocol
+# desnecessário ampliava a superfície do WebView (SEC).
+tauri       = { version = "2", features = [] }
 tauri-build = "2"
 
 # HTTP client (nuvem)

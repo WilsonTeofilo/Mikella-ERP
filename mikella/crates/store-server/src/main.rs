@@ -310,12 +310,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "http://tauri.localhost",
         "https://tauri.localhost",
         "tauri://localhost",
-        "http://127.0.0.1:3000",
-        "http://localhost:3000",
     ]
     .iter()
     .filter_map(|o| o.parse().ok())
     .collect();
+
+    // O preview estático (`localhost:3000`) é ferramenta de desenvolvimento.
+    // Em binário de produção a origem não é liberada: quem serve a UI é o
+    // WebView do Tauri, não um servidor HTTP local.
+    #[cfg(debug_assertions)]
+    {
+        origens.extend(
+            ["http://127.0.0.1:3000", "http://localhost:3000"]
+                .iter()
+                .filter_map(|o| o.parse().ok()),
+        );
+    }
+
     if let Ok(extra) = std::env::var("MIKELLA_CORS_ORIGIN") {
         if let Ok(valor) = extra.parse() {
             origens.push(valor);
@@ -331,7 +342,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            // Identidade do terminal (SEG-012). Sem isto o preflight recusa
+            // toda chamada autenticada feita pelo cliente HTTP do frontend.
+            header::HeaderName::from_static("x-dispositivo-id"),
+        ])
         .allow_credentials(false);
 
     // ─── Combina e adiciona camadas: tracing, CORS, timeout e limite de corpo.

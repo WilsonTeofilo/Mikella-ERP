@@ -131,8 +131,11 @@
 .barra-progresso-preenchimento {
   height: 100%;
   background: var(--azul-600);
-  width: 0%;
-  transition: width 0.3s ease;
+  /* Anima `transform` (composto na GPU) em vez de `width` (relayout a cada
+     quadro). O valor chega de `scaleX()` no JS. */
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.3s ease;
 }
 
 /* Faixa Dinheiro e Contas (Pergunta 2) */

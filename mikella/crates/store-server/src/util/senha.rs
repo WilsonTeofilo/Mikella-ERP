@@ -19,12 +19,15 @@ pub const TOKEN_PREFIXO: &str = "mikella_";
 ///
 /// O salt é gerado via `SaltString::generate(&mut OsRng)` (CSPRNG) e
 /// inserido no próprio hash retornado — não precisa ser armazenado separado.
-pub fn hash_senha(senha: &str) -> String {
+///
+/// Devolve `Err` em vez de entrar em pânico: o handler responde 500 genérico e
+/// o processo continua atendendo (AGENTS.md §3: sem `expect` em caminho
+/// operacional).
+pub fn hash_senha(senha: &str) -> Result<String, argon2::password_hash::Error> {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
-        .hash_password(senha.as_bytes(), &salt)
-        .expect("hash de senha válida")
-        .to_string()
+    Ok(Argon2::default()
+        .hash_password(senha.as_bytes(), &salt)?
+        .to_string())
 }
 
 /// Verifica a senha contra o hash Argon2id armazenado.
@@ -42,10 +45,19 @@ pub fn verificar_senha(senha: &str, senha_hash: &str) -> bool {
 
 /// Hash descartável usado para equalizar o tempo de resposta quando o
 /// username não existe (SEG-005, evita oráculo de timing).
+///
+/// Se o Argon2 falhar (memória insuficiente), devolve string vazia: a
+/// verificação passa a ser rápida e o equalizador de tempo se perde, mas o
+/// processo não cai. O erro fica registrado no log.
 pub fn hash_senha_ficticio() -> String {
     static FICTICIO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     FICTICIO
-        .get_or_init(|| hash_senha("mikella-tempo-constante"))
+        .get_or_init(|| {
+            hash_senha("mikella-tempo-constante").unwrap_or_else(|e| {
+                tracing::error!(erro = %e, "falha ao gerar hash fictício de senha");
+                String::new()
+            })
+        })
         .clone()
 }
 
@@ -109,7 +121,10 @@ mod tests {
 
     #[test]
     fn hash_e_verificacao_sao_consistentes() {
-        let hash = hash_senha("minha-senha");
+        let hash = match hash_senha("minha-senha") {
+            Ok(h) => h,
+            Err(e) => panic!("hash de senha de teste falhou: {e}"),
+        };
         assert!(hash.starts_with("$argon2id$"));
         assert!(verificar_senha("minha-senha", &hash));
         assert!(!verificar_senha("senha-errada", &hash));

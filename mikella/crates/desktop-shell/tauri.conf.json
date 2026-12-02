@@ -15,19 +15,19 @@
         "width": 1280,
         "height": 800,
         "minWidth": 1024,
-        "minHeight": 700,
+        "minHeight": 600,
         "center": true,
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
-        "theme": "Dark",
+        "theme": "Light",
         "url": "index.html"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:47823 https://viacep.com.br https://brasilapi.com.br; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:47823; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'",
       "assetProtocol": {
-        "enable": true
+        "enable": false
       },
       "capabilities": ["mikella-main"]
     }

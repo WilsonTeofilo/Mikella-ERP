@@ -1,0 +1,24 @@
+{
+  "atualizadoEm": "2026-11-15",
+  "motivo": "Catraca de identidade visual (BASE/08) e fronteiras (BASE/03). Cada numero e o teto de violacoes permitido hoje; o gate falha se AUMENTAR e avisa quando melhorar. Ao corrigir, reduza o limite no mesmo commit.",
+  "detalhe": {
+    "corLiteral": "VIS-110: cor literal fora de shared/design/tokens.css (CSS, JS e HTML).",
+    "fallbackDeToken": "var(--token, #hex) esconde token inexistente ou renomeado.",
+    "raioDeBorda": "VIS-040: border-radius diferente de zero.",
+    "fonteAbaixoDoPiso": "VIS-026: font-size abaixo de 13 px / 0.8125rem.",
+    "maiusculasForaDeDisplay": "VIS-020: text-transform uppercase fora de .display/.selo/.letreiro.",
+    "sombraForaDoPadrao": "VIS-072: box-shadow com deslocamento diferente de 0/4 px ou desfoque maior que zero.",
+    "fetchForaDoApi": "AGENTS 2: fetch fora de shared/services/api.js.",
+    "estiloDiretoEmJs": "CSP style-src: uso de .style.* em JS; substituir por classe + data-*."
+  },
+  "limites": {
+    "corLiteral": 484,
+    "fallbackDeToken": 109,
+    "raioDeBorda": 0,
+    "fonteAbaixoDoPiso": 42,
+    "maiusculasForaDeDisplay": 43,
+    "sombraForaDoPadrao": 24,
+    "fetchForaDoApi": 0,
+    "estiloDiretoEmJs": 200
+  }
+}

@@ -19,7 +19,12 @@ use crate::state::AppState;
 use crate::util::{hash_senha_ficticio, verificar_senha};
 
 /// Credenciais opcionais enviadas pelo operador para chamar um gerente.
+///
+/// `deny_unknown_fields`: um campo a mais no corpo (`papel`, `nivel`, ...) vira
+/// 400 em vez de ser ignorado em silêncio — este é o DTO do step-up de
+/// estorno/sangria.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CredenciaisAprovador {
     pub username: String,
     pub senha: String,

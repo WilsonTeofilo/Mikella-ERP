@@ -2,10 +2,17 @@
 
 > **DOCUMENTO MESTRE DE PRODUTO, SEGURANÇA & ARQUITETURA**
 >
-> **Última Atualização:** 09 de Novembro de 2026
-> **Baseline de código:** `2507916` (merge do PR #1, `develop` → `main`; branches sincronizadas) + P0 local ainda não commitado
-> **Status Vigente:** Fases **F0 a F7 concluídas e verificadas**. **F8 em andamento**: backup local `VACUUM INTO` com hash BLAKE3, diagnóstico sem PII, teste de impressora e pacote de suporte `.zip` entregues. Os P0 de **restauração de backup**, **teste de queda de energia**, **fusos IANA**, **CSP sem estilo inline** e **expurgo LGPD operacional** estão implementados no código; faltam a homologação em hardware real, a revisão jurídica e o rebuild do shell. Auditoria de UX e Cadastros do PDV (AUD-01 a AUD-13) 100% resolvida. Auditoria de código/UI de 09/11 corrigiu XSS armazenado no resumo executivo, idempotência da venda no retry, crediário sem cliente cadastrado e pendências visuais do PDV (PAG-07/08/09/10/11 e VND-03). Em 11/11, os limites de parcelamento no cartão e o prazo do crediário passaram a ser configuráveis por loja (`loja_config`, migração `0012`).
-> **Próxima Fila Imediata:** piloto de hardware (P0-5), parecer jurídico LGPD (P0-6), rebuild de `dist/` e commit/push dos P0.
+> **Última Atualização:** 19 de Novembro de 2026
+> **Baseline de código:** `df32952` + Auditoria Técnica de Integridade (19/11/2026)
+> **Status Vigente:** Fases **F0 a F7 concluídas e verificadas**. **F8 concluída no backend**: backup local `VACUUM INTO` com hash BLAKE3, restauração offline, diagnóstico sem PII, teste de impressora e pacote de suporte `.zip` entregues.
+> **Auditoria Técnica de Integridade & Correções Reais (19/11/2026):**
+> 1. **Parcelamento Centralizado & Resto na Última Parcela:** `Money::dividir_em_parcelas` implementada no Rust e testada (1 a 12x, resto na última parcela conforme convenção de ERPs brasileiros). Endpoint `GET /v1/vendas/simular-parcelas` exposto e consumido no frontend (`pos-sale.js`), tornando o backend a autoridade de parcelas.
+> 2. **Prevenção de Logout por Leitor de Código de Barras:** No modal de desconectar (`main-menu.js`), o foco inicial fica em "Cancelar", e o listener de Enter aciona estritamente o botão que possui foco ativo, impedindo que leitores de código de barras desconectem o operador.
+> 3. **Higienização de `dist/` e Conformidade LGPD:** Arquivos de banco de desenvolvimento (`loja.db*`) e chaves (`loja.key`) removidos fisicamente de `mikella/dist/dados/`. Criado `.gitignore` estrito e guardrail em `build-dist.ps1` que aborta o build se arquivos de banco ou chave estiverem presentes.
+> 4. **Identidade do Lucro (Bruto vs Líquido):** Alinhado card de KPI no financeiro para `Lucro Bruto (Margem)` com ID `card-lucro-bruto`, refletindo Faturamento − CMV, com custos variáveis e despesas discriminadas no DRE em cascata.
+> 5. **Fuso IANA por Loja e Correção da Data Local:** Comprovantes térmicos formatados no fuso IANA configurado (`chrono-tz`), consultas de "Hoje" calculadas com intervalo UTC exato no backend (eliminando o desvio de meia-noite) e exibição no frontend convertida para o fuso local do dispositivo.
+> 6. **Binários de Distribuição:** `mikella-server.exe` compilado em release e sincronizado em `mikella/dist/`.
+> **Próxima Fila Imediata:** piloto de hardware em PC de baixo custo, homologação presencial de impressora ESC/POS e parecer contábil/jurídico para emissão fiscal.
 > **Modelo Operacional:** Desktop 100% Local-First (Tauri 2 + Rust Axum + HTML/CSS/JS ES Modules + SQLite WAL). **O backend Rust é o cérebro**: autoridade total de preço, parcela, permissão e regra de negócio; a nuvem não processa vendas.
 > **Documento de engenharia vinculante:** `mikella/AGENTS.md` (estrutura de pastas, proibições e checklist de entrega).
 
@@ -206,6 +213,28 @@
 
 Prioridade por **risco × valor para o piloto**: primeiro o que pode perder dinheiro ou dados, depois o que fecha a operação, por último o que escala o produto.
 
+### Aplicado em 15/11/2026 (auditoria código × bíblia)
+
+| Frente | O que mudou | Evidência |
+|---|---|---|
+| Gate de frontend | 8 métricas em catraca + 2 regras de tolerância zero; prova de que reprova 9 regressões injetadas | `mikella/scripts/verificar-frontend.ps1`, `scripts/limites-visuais.json` |
+| Segurança | `X-Dispositivo-Id` por instalação, sessão vinculada ao terminal, `hash_senha` → `Result`, 5 DTOs com `deny_unknown_fields`, erro genérico na anonimização, CORS de dev só em `debug_assertions` | `dispositivo.js`, `middleware.rs`, `senha.rs`, `customers.rs`, `main.rs` |
+| Arquitetura | SQL saiu dos handlers: comprovante virou `PessoaRepo::dados_recibo_parcela` e estoque inicial usa `MovimentacaoEstoque::entrada` + `MovimentacaoRepo` | `pessoas.rs`, `products.rs` |
+| Shell | `connect-src` sem host externo, `assetProtocol` desligado, tema Light, `minHeight: 600` | `tauri.conf.json`, `Cargo.toml` |
+| Visual | Raio 0, 7 fontes de gráfico em 13 px, `scaleX` na barra do ponto de equilíbrio, 127 mojibakes corrigidos | `finance.css`, `grafico.css`, `resumo.css`, `pos-menu.js` |
+
+Relatório completo, com evidência `arquivo:linha` e o que sobrou: `PLANO E FASES/AUDITORIA_CODIGO_VS_BIBLIA_2026-11-15.md`.
+
+### Pendências de código abertas por essa rodada
+
+| # | Item | Por que |
+|---|---|---|
+| **P1-8** | **Rate limit em login, venda e CEP** | Só aprovação gerencial e 2FA têm limitador hoje (SEG-006). |
+| **P1-9** | **Teto/alçada de desconto** | Depende da decisão D9; hoje o domínio só recusa desconto > subtotal. |
+| **P1-10** | **Quebrar os três monólitos** | `pos-menu.js` 1.219, `pos-sale.js` 1.187, `finance.js` 1.144 linhas (A1). |
+| **P1-11** | **Visual em massa** | 484 cores literais, 109 fallbacks, 42 fontes < 13 px, 43 `uppercase`, 24 sombras — catraca impede crescer, falta reduzir. |
+| **P1-12** | **Modais do PDV acessíveis** | `role="dialog"`/`aria-modal` e `data-aberto` em vez de `.style.display` (A4/A8). |
+
 ### P0 — Bloqueiam o piloto (fazer nesta ordem)
 
 | # | Item | Por que agora | Critério de aceite | Status |
@@ -287,23 +316,27 @@ cargo test --workspace --tests
 ### 8.1 Já implementado
 | Controle | Evidência |
 |---|---|
-| Senha com Argon2id + salt CSPRNG | `/v1/login` |
+| Senha com Argon2id + salt CSPRNG | `/v1/login`; falha de hash vira 500 genérico, sem `expect` |
 | Token Bearer CSPRNG, sessão única | `mikella_<uuid-v4>`, revogação no logout |
+| Token atrelado ao terminal | `X-Dispositivo-Id` gravado no 2FA; middleware revoga token de outro dispositivo |
 | 2FA OTP 6 dígitos, TTL 5 min, uso único | `/v1/2fa/*` |
 | SQL parametrizado + `deny_unknown_fields` | todos os DTOs |
 | Livro de caixa append-only + cadeia BLAKE3 | triggers + `verificar_integridade` |
 | Blind index de CPF/CNPJ | `0008_blind_index_cpf.sql` + `loja.key` |
 | Backup restrito + hash BLAKE3 | `/v1/sistema/backup-local` |
-| Erros sem SQL/caminho/stack | `SEC-017` |
+| Erros sem SQL/caminho/stack | `SEC-017` — inclusive anonimização LGPD, que separa recusa de negócio de falha de infraestrutura |
 | LGPD: exportação do titular e anonimização com guarda fiscal | `/v1/clientes/:id/exportar`, `DELETE /v1/clientes/:id` |
-| CSP ativa no shell | `tauri.conf.json` |
+| CSP ativa no shell | `tauri.conf.json`; `connect-src` só o loopback da API, `assetProtocol` desligado |
+| CORS restrito ao WebView | origens de dev (`localhost:3000`) só em `cfg(debug_assertions)` |
 
 ### 8.2 Pendências
 - [x] **CSP:** `'unsafe-inline'` removido de `style-src`; estilos inline migrados e gate `verificar-frontend.ps1` verde (P0-4).
+- [ ] **Rate limit:** existe em aprovação gerencial e 2FA; falta em login, venda e consulta de CEP (S2 da auditoria de 15/11).
 - [ ] **Logs:** revisar se algum `tracing` ainda registra CPF, valor de pagamento ou credencial.
 - [ ] **LGPD jurídica:** prazos, base legal e contrato controlador/operador (P0-6). O expurgo técnico e `docs/LGPD-RETENCAO.md` já existem.
 - [ ] **Chave da loja:** documentar rotação e separação do backup (quem tem banco + chave correlaciona documentos).
 - [x] **Retenção:** rotina explícita de expurgo após o prazo fiscal, com simulação, aplicação transacional e trilha `EXPURGO_LGPD`.
+- [ ] **`unwrap`/`expect` restantes:** cursores de repositório e `Money` (`infra-sqlite`, `shared-kernel`); `senha.rs` já usa `Result`.
 
 ---
 
@@ -319,6 +352,7 @@ cargo test --workspace --tests
 | **D6** | Atalhos F2–F10 | produtividade do caixa | Validar com operadores reais (`08 V6`) |
 | **D7** | Marca/wordmark/ícones | identidade e INPI | Pesquisar disponibilidade antes de investir (`08 V1/V3/V9`) |
 | **D8** | Modo Noite como padrão | conforto e contraste | Manter Dia como padrão (`08 V2`) |
+| **D9** | Teto e alçada de desconto (SEG-022) | `venda.desconto`, comissão e auditoria | Definir % máximo por papel e se acima dele exige PIN de gerente; hoje o domínio só recusa desconto > subtotal e o PDV envia zero |
 
 ---
 
@@ -328,18 +362,26 @@ cargo test --workspace --tests
 |---|---|---|---|---|
 | **SEC-001** | Segurança | Código 2FA vazava na resposta de login | Fase F1 | ✅ Concluído |
 | **SEC-002** | Segurança | Envio de e-mail 2FA para console por padrão | Fase F1 | ✅ Concluído |
-| **SEC-003** | Segurança | CORS permissivo em loopback | Fase F1 | ✅ Concluído |
+| **SEC-003** | Segurança | CORS permissivo em loopback | Fase F1 | ✅ Allowlist explícita; origens de dev (`localhost:3000`) só em `cfg(debug_assertions)` (auditoria 15/11) |
 | **SEC-004** | Segurança | Cancelamento sem consumo de autorização | Fase F3 | ✅ Concluído |
 | **SEC-005** | Segurança | Backup com caminho arbitrário e delete prévio | Fase F8 | ✅ Backend + UI; verificação e restauração testadas (P0-1) |
 | **SEC-006** | Segurança | Sangria de caixa com autoaprovação | Fase F3 | ✅ Concluído |
 | **SEC-007** | Segurança | Hashes serializados em `Usuario`/`PinHash` | Fase F1 | ✅ Concluído |
 | **SEC-008** | Segurança | XSS armazenado via interpolações `innerHTML` | Fase F0 / F2 | ✅ Concluído |
-| **SEC-009** | Segurança | CSP restritiva no shell Tauri | Fase F5 | ✅ CSP ativa com `style-src 'self'`, sem estilo inline (P0-4) |
+| **SEC-009** | Segurança | CSP restritiva no shell Tauri | Fase F5 | ✅ CSP ativa com `style-src 'self'`, sem estilo inline (P0-4); `connect-src` só loopback desde 15/11 |
 | **SEC-011** | Segurança | Falta de endpoint `POST /v1/auth/logout` | Fase F1 | ✅ Concluído |
 | **SEC-013** | Segurança | CPF/CNPJ exposto a operadores comuns | Fase F5 | ✅ Concluído |
 | **SEC-014** | Segurança | CPF em texto claro sem blind index | Fase F5 | ✅ Concluído |
-| **SEC-017** | Segurança | Erros internos com `e.to_string()` vazando SQL | Fase F4 | ✅ Concluído |
-| **ARQ-001** | Arquitetura | Queries SQL diretas nos handlers Axum | Fase F4 | ✅ Concluído |
+| **SEC-017** | Segurança | Erros internos com `e.to_string()` vazando SQL | Fase F4 | ✅ Concluído; última ocorrência em anonimização LGPD corrigida em 15/11 |
+| **ARQ-001** | Arquitetura | Queries SQL diretas nos handlers Axum | Fase F4 | ✅ Concluído; últimos dois casos (comprovante de liquidação e estoque inicial) movidos para repositório em 15/11 |
+| **SEG-012** | Segurança | Sessão não atrelada ao dispositivo; UUID fixo no frontend | Fase F1 | ✅ UUID por instalação + `X-Dispositivo-Id` + validação no middleware (15/11) |
+| **SEG-060** | Segurança | DTOs de entrada sem `deny_unknown_fields` | Fase F1 | ✅ Cinco DTOs fechados: clientes (3), analytics e credenciais de aprovador (15/11) |
+| **SEG-061/063** | Segurança | UI chamando ViaCEP direto e CSP com host externo | Fase F1 | ✅ Fallback `fetch` removido; CEP só pelo `store-server` (15/11) |
+| **SEG-081** | Segurança | `e.to_string()` exposto ao cliente | Fase F1 | ✅ Recusa de negócio (409) separada de falha de infraestrutura (500 genérico) (15/11) |
+| **SEG-022** | Segurança | Desconto decidido pela UI | Fase F2 | 🟡 Domínio recusa desconto > subtotal, papel de caixa não tem `venda.desconto` e a UI envia zero; falta teto/alçada (decisão D9) |
+| **VIS-026/040/010/073/060** | Interface | Raio ≠ 0, fonte < 13 px nos gráficos, tema Dark, `minHeight` 700, `transition: width` | Fase F5 | ✅ Aplicado em 15/11; tetos do gate baixaram (raio 0, fonte 42) |
+| **VIS-001** | Interface | 127 mojibakes em `pos-menu.js` (`vÃ¡lido`, `SessÃ£o`) | Fase F5 | ✅ Reencodado para UTF-8 (15/11) |
+| **SEG-006** | Segurança | Rate limit só em aprovação gerencial/2FA | Fase F1 | 🔴 Aberto: falta em login, venda e CEP |
 | **DAT-001** | Dados | Migração 0004 com `DROP TABLE` destrutivo | Fase F3 | ✅ Concluído |
 | **DAT-004** | Dados | Falta de checks de valor positivo e FKs em parcelas | Fase F6 | ✅ Concluído |
 | **DAT-010** | Domínio | Perda de sinal negativo em frações de `Money` | Fase F2 | ✅ Concluído |

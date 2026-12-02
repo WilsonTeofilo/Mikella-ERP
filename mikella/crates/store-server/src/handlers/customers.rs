@@ -17,6 +17,7 @@ use mikella_shared_kernel::documento::mascarar_documento;
 use mikella_shared_kernel::money::Money;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClientesQuery {
     pub busca: Option<String>,
 }
@@ -36,6 +37,7 @@ pub struct ClienteResponse {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SalvarClientePayload {
     pub id: Option<String>,
     pub nome: String,
@@ -62,6 +64,7 @@ pub struct DevedorItemResponse {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LiquidarDividaPayload {
     /// ID da parcela em aberto (nome antigo `conta_id` aceito por compatibilidade).
     #[serde(alias = "conta_id")]
@@ -431,35 +434,26 @@ pub async fn liquidar_divida_handler(
     }
 
     // Carrega dados adicionais para emissão do comprovante térmico de liquidação
-    let info_recibo = tx
-        .query_row(
-            "SELECT pe.nome, pe.documento, pa.numero
-             FROM parcelas pa
-             INNER JOIN contas_receber c ON c.id = pa.conta_id
-             INNER JOIN pessoas pe ON pe.id = c.pessoa_id
-             WHERE pa.id = ?1",
-            [&payload.parcela_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, u32>(2)?,
-                ))
-            },
-        )
-        .ok();
+    // (SQL fica no repositório; handler só apresenta).
+    let info_recibo = match repo.dados_recibo_parcela(&payload.parcela_id) {
+        Ok(info) => info,
+        Err(e) => {
+            tracing::warn!(erro = %e, "falha ao carregar dados do comprovante de liquidação");
+            None
+        }
+    };
 
-    let recibo_json = info_recibo.map(|(nome, doc, num)| {
-        let doc_dec = repo.decifrar_campo(doc);
+    let recibo_json = info_recibo.map(|info| {
+        let doc_dec = repo.decifrar_campo(info.cliente_documento);
         let doc_exibicao = if ator.papel().nivel() >= 2 {
             doc_dec
         } else {
             doc_dec.as_deref().map(mascarar_documento)
         };
         serde_json::json!({
-            "cliente_nome": nome,
+            "cliente_nome": info.cliente_nome,
             "cliente_documento": doc_exibicao,
-            "parcela_numero": num,
+            "parcela_numero": info.parcela_numero,
             "valor_centavos": valor_centavos,
             "valor_fmt": Money::from_centavos(valor_centavos).to_string(),
             "forma_pagamento": payload.forma_pagamento,
@@ -602,9 +596,59 @@ pub async fn excluir_ou_anonimizar_cliente_handler(
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "sucesso": false, "erro": "Cliente não encontrado" })),
         ),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "sucesso": false, "erro": e.to_string() })),
-        ),
+        Err(e) => {
+            tracing::error!(erro = %e, cliente = %id, "falha ao anonimizar cliente");
+            // Só a recusa de negócio (dívida em aberto) chega ao cliente;
+            // erro de infraestrutura nunca vaza SQL, caminho ou stack.
+            match e {
+                mikella_infra_sqlite::InfraError::DadoInvalido { detalhe, .. } => (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({ "sucesso": false, "erro": detalhe })),
+                ),
+                _ => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "sucesso": false,
+                        "erro": "não foi possível anonimizar o cliente"
+                    })),
+                ),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SEG-060: campo desconhecido no corpo vira erro de desserialização em vez
+    /// de ser ignorado em silêncio (o extrator responde 422).
+    #[test]
+    fn payload_de_cliente_recusa_campo_desconhecido() {
+        let valido =
+            r#"{"nome":"Maria","cpf":null,"telefone":null,"email":null,"endereco":null,"id":null}"#;
+        assert!(serde_json::from_str::<SalvarClientePayload>(valido).is_ok());
+
+        let extra = r#"{"nome":"Maria","saldo_devedor_centavos":99999}"#;
+        assert!(serde_json::from_str::<SalvarClientePayload>(extra).is_err());
+    }
+
+    #[test]
+    fn liquidacao_recusa_campo_desconhecido() {
+        let valido = r#"{"parcela_id":"p1","forma_pagamento":"DINHEIRO","sessao_id":null}"#;
+        assert!(serde_json::from_str::<LiquidarDividaPayload>(valido).is_ok());
+
+        // Nome antigo continua aceito por compatibilidade.
+        let legado = r#"{"conta_id":"p1","forma_pagamento":"DINHEIRO"}"#;
+        assert!(serde_json::from_str::<LiquidarDividaPayload>(legado).is_ok());
+
+        let extra = r#"{"parcela_id":"p1","forma_pagamento":"DINHEIRO","valor_pago":1}"#;
+        assert!(serde_json::from_str::<LiquidarDividaPayload>(extra).is_err());
+    }
+
+    #[test]
+    fn busca_de_clientes_recusa_campo_desconhecido() {
+        assert!(serde_json::from_str::<ClientesQuery>(r#"{"busca":"ana"}"#).is_ok());
+        assert!(serde_json::from_str::<ClientesQuery>(r#"{"busca":"ana","limite":10}"#).is_err());
     }
 }

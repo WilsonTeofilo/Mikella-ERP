@@ -241,11 +241,11 @@ function renderizarResumo(d) {
       const cob = Math.min(d.cobertura_ponto_equilibrio_pct, 100);
       const faltam = Math.max(0, d.ponto_equilibrio_centavos - d.faturamento_centavos);
       elPontoEquilibrioTexto.textContent = `${formatarPercentual(d.cobertura_ponto_equilibrio_pct, { casas: 0 })} coberto • Faltam ${formatarCentavos(faltam)} para o equilíbrio`;
-      elBarraProgresso.style.width = `${cob}%`;
+      elBarraProgresso.style.transform = `scaleX(${cob / 100})`;
     } else {
       elPontoEquilibrioTexto.textContent =
         "Cadastre suas despesas fixas para acompanhar o ponto de equilíbrio";
-      elBarraProgresso.style.width = "0%";
+      elBarraProgresso.style.transform = "scaleX(0)";
     }
   }
 

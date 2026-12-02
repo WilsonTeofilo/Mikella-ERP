@@ -3,13 +3,23 @@
 > **Documento consolidado.** Substitui as tabelas conflitantes de `00` (Fase 0-10)
 > e `09` (MVP-0 a MVP-6). Adoptado conforme decisão em `09 §8.1`: **um único roadmap.**
 >
-> **Data de atualização:** 09/11/2026
+> **Data de atualização:** 15/11/2026
 >
 > **Nota de estado (09/11/2026):** este é o roadmap histórico consolidado. O
 > estado vigente, os gates e as pendências são mantidos em
 > `PLANO E FASES/00_PLANO_MESTRE.md`. F0–F7 estão concluídas; F8 está em
 > andamento (hardware real, parecer jurídico e rebuild do shell pendentes).
 > Contas a pagar/receber e importação CSV **já foram entregues**, não são MVP-5.
+>
+> **Nota de estado (15/11/2026):** a auditoria código × bíblia foi concluída e
+> corrigida (`PLANO E FASES/AUDITORIA_CODIGO_VS_BIBLIA_2026-11-15.md`). O gate
+> `mikella/scripts/verificar-frontend.ps1` agora mede identidade visual com
+> catraca (`scripts/limites-visuais.json`). Sessão vinculada ao dispositivo, CSP
+> sem host externo, DTOs fechados, SQL fora dos handlers e `hash_senha`
+> retornando `Result` **já estão no código**. Seguem abertos: rate limit em
+> login/venda/CEP, teto de desconto (decisão D9), visual em massa, os três
+> monólitos de `features/` e a acessibilidade dos modais do PDV. Nada disso muda
+> a ordem das fases F9–F13.
 
 Documento de precedência: `04/05 > 06 > 09 > 03 > 02 > 07 > 08 > 01`.
 

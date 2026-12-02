@@ -95,31 +95,56 @@ where
     }
 }
 
-/// Middleware: valida token, expiração e usuário ativo; injeta [`Ator`].
+/// Middleware: valida token, expiração, dispositivo e usuário ativo; injeta [`Ator`].
 pub async fn exigir_token(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let token = match extract_token(req.headers()) {
         Some(t) => t,
         None => return nao_autorizado("token ausente ou inválido"),
     };
-
+    let dispositivo = extract_dispositivo(req.headers());
     let agora = Instant::now();
-    let username = {
+
+    // O guard das sessões é liberado antes de qualquer `.await` seguinte.
+    let resultado = {
         let mut sessoes = state.sessoes.lock().await;
-        let sessao = sessoes.get_mut(&token);
-        match sessao {
+        let veredito = match sessoes.get(&token) {
+            None => Veredito::Invalida,
             Some(s)
-                if agora.duration_since(s.criada_em) <= SESSAO_TTL
-                    && agora.duration_since(s.ultimo_uso) <= SESSAO_IDLE =>
+                if agora.duration_since(s.criada_em) > SESSAO_TTL
+                    || agora.duration_since(s.ultimo_uso) > SESSAO_IDLE =>
             {
-                s.ultimo_uso = agora;
-                s.username.clone()
+                Veredito::Expirada
             }
-            Some(_) => {
+            Some(s) => match (s.dispositivo_id.as_deref(), dispositivo.as_deref()) {
+                (Some(esperado), Some(recebido)) if esperado != recebido => {
+                    Veredito::OutroDispositivo
+                }
+                _ => Veredito::Valida(s.username.clone()),
+            },
+        };
+        match veredito {
+            Veredito::Valida(ref username) => {
+                if let Some(s) = sessoes.get_mut(&token) {
+                    s.ultimo_uso = agora;
+                }
+                Ok(username.clone())
+            }
+            Veredito::Expirada => {
                 sessoes.remove(&token);
-                return nao_autorizado("sessão expirada");
+                Err(nao_autorizado("sessão expirada"))
             }
-            None => return nao_autorizado("sessão expirada ou inválida"),
+            Veredito::OutroDispositivo => {
+                sessoes.remove(&token);
+                tracing::warn!("token recusado: dispositivo diferente do que abriu a sessão");
+                Err(nao_autorizado("sessão vinculada a outro dispositivo"))
+            }
+            Veredito::Invalida => Err(nao_autorizado("sessão expirada ou inválida")),
         }
+    };
+
+    let username = match resultado {
+        Ok(u) => u,
+        Err(resposta) => return resposta,
     };
 
     // Recarrega o usuário do banco. Se foi desativado, a sessão cai agora.
@@ -170,4 +195,50 @@ fn extract_token(headers: &HeaderMap<HeaderValue>) -> Option<String> {
     auth.strip_prefix("Bearer ")
         .filter(|t| t.starts_with(TOKEN_PREFIXO))
         .map(|t| t.to_string())
+}
+
+/// Extrai e normaliza o UUID do terminal (`X-Dispositivo-Id`).
+///
+/// Aceita somente UUID v4 canônico — o cliente não define o formato do próprio
+/// identificador. Cabeçalho ausente ou inválido vira `None`.
+pub fn extract_dispositivo(headers: &HeaderMap<HeaderValue>) -> Option<String> {
+    let bruto = headers.get("x-dispositivo-id")?.to_str().ok()?.trim();
+    let uuid = uuid::Uuid::parse_str(bruto).ok()?;
+    if uuid.get_version_num() != 4 {
+        return None;
+    }
+    Some(uuid.to_string())
+}
+
+/// Resultado da checagem de uma sessão em `exigir_token`.
+enum Veredito {
+    Valida(String),
+    Expirada,
+    OutroDispositivo,
+    Invalida,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cabecalho(valor: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-dispositivo-id", valor.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn dispositivo_aceita_uuid_v4_canonico() {
+        let id = "2f0c9d3a-1b4e-4c5f-8a6b-7d8e9f0a1b2c";
+        assert_eq!(extract_dispositivo(&cabecalho(id)).as_deref(), Some(id));
+    }
+
+    #[test]
+    fn dispositivo_recusa_uuid_de_outra_versao_ou_lixo() {
+        // UUID v1: o cliente não escolhe o formato do identificador.
+        assert!(extract_dispositivo(&cabecalho("6ba7b810-9dad-11d1-80b4-00c04fd430c8")).is_none());
+        assert!(extract_dispositivo(&cabecalho("nao-e-uuid")).is_none());
+        assert!(extract_dispositivo(&HeaderMap::new()).is_none());
+    }
 }

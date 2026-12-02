@@ -25,6 +25,7 @@ use crate::util::bad_request;
 const DIAS_MAXIMOS: i64 = 366;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AnalyticsVendasQuery {
     /// `hoje` (padrão), `semana` (7 dias) ou `mes` (mês corrente).
     pub periodo: Option<String>,

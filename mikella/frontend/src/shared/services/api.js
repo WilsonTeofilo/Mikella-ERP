@@ -6,6 +6,8 @@
  * devem montar `fetch` manualmente.
  */
 
+import { obterDispositivoId } from "./dispositivo.js";
+
 const BASE_URL_PADRAO = "http://127.0.0.1:47823";
 
 export const API_URL = (window.MIKELLA_API_URL || BASE_URL_PADRAO).replace(
@@ -50,10 +52,18 @@ export function garantirSessao(destino = "landing.html") {
   return false;
 }
 
+/**
+ * Cabeçalhos comuns: token (quando existir) e identidade do terminal.
+ *
+ * `X-Dispositivo-Id` vincula o token ao computador que fez login (SEG-012).
+ * O backend compara com o dispositivo gravado na sessão e recusa o uso do
+ * mesmo token em outra máquina.
+ */
 export function cabecalhosAutorizacao(extras = {}) {
   const token = obterToken();
   return {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    "X-Dispositivo-Id": obterDispositivoId(),
     ...extras,
   };
 }

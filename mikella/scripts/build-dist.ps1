@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compila os binários em modo release e atualiza a pasta mikella/dist.
 #>
@@ -28,5 +28,13 @@ try {
 
 Copy-Item $releaseServer -Destination (Join-Path $distDir "mikella-server.exe") -Force
 Copy-Item $releaseApp -Destination (Join-Path $distDir "mikella.exe") -Force
+
+Write-Host "Verificando se dist contém banco de dados (proibido por LGPD)..." -ForegroundColor Cyan
+$dbFiles = Get-ChildItem -Recurse $distDir | Where-Object {
+    $_.Extension -in '.sqlite', '.db', '.wal', '.shm', '.key'
+}
+if ($dbFiles) {
+    Write-Error "ERRO: dist/ contém arquivos proibidos (banco/chave). Remova antes de distribuir:`n$($dbFiles.FullName -join "`n")"
+}
 
 Write-Host "mikella/dist atualizado com sucesso!" -ForegroundColor Green

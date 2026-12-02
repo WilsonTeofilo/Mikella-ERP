@@ -12,7 +12,7 @@
 
 .grafico text {
   font-family: var(--fonte-texto);
-  font-size: 11px;
+  font-size: 13px;
   fill: var(--cinza-500);
 }
 
@@ -28,17 +28,17 @@
 }
 
 .grafico-rotulo {
-  font-size: 10px;
+  font-size: 13px;
   fill: var(--cinza-500);
 }
 
 .grafico-eixo-rotulo {
-  font-size: 10px;
+  font-size: 13px;
   fill: var(--cinza-500);
 }
 
 .grafico-valor {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
   fill: var(--preto);
 }
@@ -62,13 +62,13 @@
 }
 
 .grafico-rotulo-horizontal {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   fill: var(--preto);
 }
 
 .grafico-valor-horizontal {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   fill: var(--preto);
 }
@@ -123,7 +123,7 @@
 }
 
 .grafico-centro-rotulo {
-  font-size: 10px;
+  font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   fill: var(--cinza-500);

@@ -66,7 +66,16 @@ pub async fn criar_usuario_handler(
     };
 
     let db = state.db.lock().await;
-    let senha_hash = hash_senha(&form.senha);
+    let senha_hash = match hash_senha(&form.senha) {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::error!(erro = %e, "falha ao gerar hash de senha ao criar usuário");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "erro": "erro interno" })),
+            );
+        }
+    };
 
     let cmd = CriarUsuarioCmd {
         usuario_id: UsuarioId::from_uuid(usuario_id),
@@ -364,7 +373,16 @@ pub async fn atualizar_senha_handler(
     }
 
     let agora = SystemClock.now();
-    let senha_hash = hash_senha(&form.senha);
+    let senha_hash = match hash_senha(&form.senha) {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::error!(erro = %e, "falha ao gerar hash de senha na atualização");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "erro": "erro interno" })),
+            );
+        }
+    };
 
     let resultado = {
         let db = state.db.lock().await;

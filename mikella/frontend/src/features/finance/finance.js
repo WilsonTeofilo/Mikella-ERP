@@ -276,7 +276,7 @@ async function carregarPainelChokko(periodo, dataInicio = null, dataFim = null) 
   const elFat = document.getElementById("card-fat-bruto");
   if (elFat) elFat.textContent = formatarCentavos(data.faturamento_centavos);
 
-  const elLucro = document.getElementById("card-lucro-liquido");
+  const elLucro = document.getElementById("card-lucro-bruto");
   if (elLucro) elLucro.textContent = formatarCentavos(data.lucro_bruto_centavos);
 
   const elMargem = document.getElementById("card-margem-detalhe");

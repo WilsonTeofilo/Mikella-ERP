@@ -116,6 +116,12 @@ crates/desktop-shell/
   `style=`, `cssText` nem `innerHTML` com dado dinâmico. O gate
   `scripts/verificar-frontend.ps1` reprova esses padrões. Teste no WebView2
   antes de produção.
+- Identidade visual também é verificada: o gate mede cor literal fora de
+  `tokens.css`, `border-radius` ≠ 0, fonte abaixo de 13 px, `uppercase` fora do
+  Display, `box-shadow` fora da placa de 4 px, `fetch` fora de `api.js` e import
+  entre features. A dívida acumulada tem teto em `scripts/limites-visuais.json`
+  (**catraca**): o gate falha se aumentar e avisa quando diminuir. Ao corrigir
+  violação, baixe o teto no mesmo commit; nunca suba sem justificar.
 - Dependência nova exige justificativa e lockfile atualizado.
 
 ---

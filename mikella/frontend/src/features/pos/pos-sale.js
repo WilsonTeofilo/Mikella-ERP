@@ -1,5 +1,6 @@
 import { garantirSessao, requisitarJSON } from "../../shared/services/api.js";
 import { mostrarToast } from "../../shared/ui/feedback.js";
+import { obterDispositivoId } from "../../shared/services/dispositivo.js";
 import {
   formatarCentavos,
   parsearCentavos,
@@ -559,6 +560,11 @@ function calcularSaldoRestante() {
   return Math.max(0, VENDA.total_centavos - somaPagos);
 }
 
+/**
+ * Formata o texto de parcelamento.
+ * IMPORTANTE: o resto de centavos vai na ÚLTIMA parcela — padrão ERP brasileiro.
+ * Isso deve estar sincronizado com Money::dividir_em_parcelas no servidor.
+ */
 function calcularParcelasTexto(valorCentavos, numParcelas) {
   if (numParcelas <= 1) {
     return `1x de ${formatarCentavos(valorCentavos)} (à vista)`;
@@ -568,8 +574,46 @@ function calcularParcelasTexto(valorCentavos, numParcelas) {
   if (resto === 0) {
     return `${numParcelas}x de ${formatarCentavos(baseCentavos)} sem juros`;
   }
-  const primeiraParcela = baseCentavos + resto;
-  return `${numParcelas}x (1x de ${formatarCentavos(primeiraParcela)} + ${numParcelas - 1}x de ${formatarCentavos(baseCentavos)}) • Total: ${formatarCentavos(valorCentavos)}`;
+  // Resto na ÚLTIMA parcela (padrão BR, igual ao servidor Rust)
+  const ultimaParcela = baseCentavos + resto;
+  return `${numParcelas}x (${numParcelas - 1}x de ${formatarCentavos(baseCentavos)} + última ${formatarCentavos(ultimaParcela)}) • Total: ${formatarCentavos(valorCentavos)}`;
+}
+
+let debounceSimulacaoTimeout = null;
+
+/**
+ * Consulta a simulação oficial no servidor Rust (/v1/vendas/simular-parcelas)
+ * para que a autoridade do cálculo seja 100% do backend, exibindo exatamente
+ * o plano retornado pelo servidor.
+ */
+function atualizarPreviewParcelas(totalCentavos, numParc) {
+  const lblParcelas = document.getElementById("pg-parcelas-preview");
+  if (!lblParcelas) return;
+
+  // Atualização síncrona imediata com regra unificada de resto na última
+  lblParcelas.textContent = calcularParcelasTexto(totalCentavos, numParc);
+
+  if (debounceSimulacaoTimeout) {
+    clearTimeout(debounceSimulacaoTimeout);
+  }
+
+  debounceSimulacaoTimeout = setTimeout(async () => {
+    try {
+      const res = await requisitarJSON(
+        `/v1/vendas/simular-parcelas?total_centavos=${totalCentavos}&max_parcelas=${numParc}`,
+      );
+      if (res.ok && res.data && Array.isArray(res.data.planos)) {
+        const plano =
+          res.data.planos.find((p) => p.parcelas === numParc) ||
+          res.data.planos[res.data.planos.length - 1];
+        if (plano && plano.descricao) {
+          lblParcelas.textContent = plano.descricao;
+        }
+      }
+    } catch (_) {
+      // Mantém o cálculo síncrono local
+    }
+  }, 100);
 }
 
 function atualizarFitaLateral() {
@@ -854,7 +898,7 @@ function abrirTelaPagamento(forma) {
     document.getElementById("pg-prazo-credito").style.display = "block";
     inputParcelas.max = String(configPagamento.max_parcelas_cartao);
     inputParcelas.value = "1";
-    lblParcelas.textContent = calcularParcelasTexto(restante, 1);
+    atualizarPreviewParcelas(restante, 1);
   } else if (forma === "PIX") {
     lblValor.textContent = "Valor a pagar (R$)";
     document.getElementById("pg-prazo-pix").style.display = "block";
@@ -969,8 +1013,7 @@ function atualizarDinamicaPagamento() {
       pgInputParcelas.value = String(numParc);
     }
     const baseCalculo = valorDigitado > 0 ? valorDigitado : restante;
-    document.getElementById("pg-parcelas-preview").textContent =
-      calcularParcelasTexto(baseCalculo, numParc);
+    atualizarPreviewParcelas(baseCalculo, numParc);
   }
 
   if (valorDigitado > 0 && valorDigitado < restante) {
@@ -1106,7 +1149,7 @@ async function finalizarVendaEfetiva(trocoCentavos) {
   const payload = {
     venda_id,
     sessao_id,
-    dispositivo_id: "00000000-0000-4000-8000-0000000000d1",
+    dispositivo_id: obterDispositivoId(),
     itens: VENDA.itens.map((i) => ({
       produto_id: i.id,
       lote_id: null,
@@ -1117,6 +1160,9 @@ async function finalizarVendaEfetiva(trocoCentavos) {
       valor_centavos: p.valor_centavos,
       recebido_centavos: p.recebido_centavos,
       parcelas: p.parcelas || 1,
+      maquininha: p.maquininha || null,
+      modalidade: p.modalidade || null,
+      taxa_centavos: p.taxa_centavos || 0,
     })),
     desconto_centavos: VENDA.desconto_centavos,
     cliente_id: clienteSelecionado?.id || null,

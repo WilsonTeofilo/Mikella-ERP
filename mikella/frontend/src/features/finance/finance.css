@@ -648,7 +648,7 @@ th.direita {
   font-weight: 800;
   text-transform: uppercase;
   padding: 3px 8px;
-  border-radius: 3px;
+  border-radius: 0;
   color: #ffffff;
 }
 

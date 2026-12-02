@@ -21,9 +21,11 @@ use mikella_app_inventory::produto::{
     arquivar_produto, atualizar_produto, criar_produto, AtualizarProdutoCmd, CriarProdutoCmd,
     ProdutoRepos,
 };
+use mikella_domain_inventory::movimentacao::{MovimentacaoEstoque, OrigemMovimentacao};
+use mikella_domain_inventory::ports::MovimentacaoEstoqueRepository;
 use mikella_domain_inventory::produto::Unidade;
-use mikella_infra_sqlite::{ProdutoRepo, ProdutoView};
-use mikella_shared_kernel::ids::{CategoriaId, ProdutoId};
+use mikella_infra_sqlite::{MovimentacaoRepo, ProdutoRepo, ProdutoView};
+use mikella_shared_kernel::ids::{CategoriaId, MovimentacaoEstoqueId, ProdutoId};
 use mikella_shared_kernel::money::Money;
 
 use crate::dto::{AtualizarProdutoForm, CriarProdutoForm, ProdutoResponse};
@@ -175,19 +177,32 @@ pub async fn criar_produto_handler(
     match criar_produto(&repos, cmd) {
         Ok(produto) => {
             if qtd_inicial > 0 {
-                let mov_id = uuid::Uuid::new_v4().to_string();
-                if let Err(e) = tx.execute(
-                    "INSERT INTO movimentacoes_estoque
-                     (id, produto_id, lote_id, tipo, quantidade, custo_unitario_centavos, referencia_id, referencia_tipo, usuario_id, motivo)
-                     VALUES (?1, ?2, NULL, 'ENTRADA_COMPRA', ?3, ?4, NULL, 'CADASTRO_INICIAL', ?5, 'Estoque inicial no cadastro')",
-                    rusqlite::params![
-                        mov_id,
-                        produto.id.to_string(),
-                        qtd_inicial,
-                        custo_centavos,
-                        ator.id().to_string(),
-                    ],
+                // Movimentação de estoque inicial pela fábrica do domínio e
+                // pelo repositório — handler não escreve SQL (AGENTS.md §1).
+                let movimentacao = match MovimentacaoEstoque::entrada(
+                    MovimentacaoEstoqueId::new(),
+                    produto.id,
+                    None,
+                    // O guard `qtd_inicial > 0` acima garante o intervalo.
+                    qtd_inicial as u32,
+                    Money::from_centavos(custo_centavos),
+                    OrigemMovimentacao::EntradaCompra,
+                    ator.id(),
+                    Some("Estoque inicial no cadastro".to_string()),
+                    chrono::Utc::now(),
                 ) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        tracing::error!(erro = %e, "estoque inicial rejeitado pelo domínio");
+                        let _ = tx.rollback();
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(serde_json::json!({"erro": "falha ao registrar estoque inicial"})),
+                        );
+                    }
+                };
+                let mov_repo = MovimentacaoRepo::novo(&tx);
+                if let Err(e) = MovimentacaoEstoqueRepository::registrar(&mov_repo, &movimentacao) {
                     tracing::error!(erro = %e, "falha ao lançar movimentação de estoque inicial");
                     let _ = tx.rollback();
                     return (

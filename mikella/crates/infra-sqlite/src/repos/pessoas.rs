@@ -265,6 +265,17 @@ pub struct PessoaRepo<'a> {
     chave_loja: Option<[u8; 32]>,
 }
 
+/// Linha do comprovante: titular + número da parcela liquidada.
+///
+/// O documento vem cifrado do banco; quem exibe decide se mascara
+/// (`mascarar_documento`) conforme o papel do operador.
+#[derive(Debug, Clone)]
+pub struct DadosReciboParcela {
+    pub cliente_nome: String,
+    pub cliente_documento: Option<String>,
+    pub parcela_numero: u32,
+}
+
 impl<'a> PessoaRepo<'a> {
     pub fn novo(conn: &'a Connection) -> Self {
         Self {
@@ -313,6 +324,35 @@ impl<'a> PessoaRepo<'a> {
             (Some(t), None) => Some(t),
             (None, _) => None,
         }
+    }
+
+    /// Dados do titular e da parcela para o comprovante de liquidação.
+    ///
+    /// Mantidos no repositório para que o handler HTTP não carregue SQL
+    /// (AGENTS.md §1: apresentação não fala com o banco).
+    pub fn dados_recibo_parcela(
+        &self,
+        parcela_id: &str,
+    ) -> InfraResult<Option<DadosReciboParcela>> {
+        let dados = self
+            .conn
+            .query_row(
+                "SELECT pe.nome, pe.documento, pa.numero
+                 FROM parcelas pa
+                 INNER JOIN contas_receber c ON c.id = pa.conta_id
+                 INNER JOIN pessoas pe ON pe.id = c.pessoa_id
+                 WHERE pa.id = ?1",
+                params![parcela_id],
+                |row| {
+                    Ok(DadosReciboParcela {
+                        cliente_nome: row.get(0)?,
+                        cliente_documento: row.get(1)?,
+                        parcela_numero: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(dados)
     }
 
     /// Anonimiza os dados de um cliente para atender à solicitação de exclusão (Art. 16/18 LGPD).

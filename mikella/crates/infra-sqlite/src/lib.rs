@@ -56,7 +56,7 @@ pub use repos::financeiro_dashboard::{
 pub use repos::instance::InstanceRepo;
 pub use repos::lotes::LoteRepo;
 pub use repos::movimentacoes::MovimentacaoRepo;
-pub use repos::pessoas::{backfill_blind_index, PessoaRepo, UsuarioRepo};
+pub use repos::pessoas::{backfill_blind_index, DadosReciboParcela, PessoaRepo, UsuarioRepo};
 pub use repos::produtos::{ProdutoRepo, ProdutoView};
 pub use repos::recibos::{
     carregar_estorno, carregar_fechamento, carregar_venda, EstornoReciboView, FechamentoReciboView,

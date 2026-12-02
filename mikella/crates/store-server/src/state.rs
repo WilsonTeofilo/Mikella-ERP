@@ -131,6 +131,11 @@ fn mascarar_email(email: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct SessaoAtiva {
     pub username: String,
+    /// UUID do terminal que concluiu o 2FA (`X-Dispositivo-Id`).
+    ///
+    /// `None` em clientes antigos que não enviam o cabeçalho (ex.: script de
+    /// benchmark). Quando presente, o token só vale no mesmo dispositivo.
+    pub dispositivo_id: Option<String>,
     pub criada_em: Instant,
     pub ultimo_uso: Instant,
 }
